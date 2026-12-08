@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Configuration as code: builds the lab's PingAM configuration via AM's REST API.
-# Idempotent (every object is PUT with a fixed _id), so it is safe to re-run.
+# Idempotent (every object is PUT with a fixed _id). Runs inside the am-configurator container; re-run via ./scripts/up.sh.
 #
 #   1. Scripted Decision node script  "Risk Check"    (next-gen JavaScript, calls risk-api)
 #   2. Authentication tree            "RiskBasedLogin"
@@ -9,6 +9,7 @@
 #   5. Realm default login tree       -> RiskBasedLogin (admin login stays on ldapService)
 #   6. SAML 2.0: hosted IdP, remote SP "saml-demo-sp", circle of trust
 set -euo pipefail
+[ -f /.dockerenv ] || { echo "Run this inside Docker (./scripts/up.sh), not on the host."; exit 1; }
 cd "$(dirname "$0")/.."
 
 AM=${AM_URL:-http://am.localtest.me:8080/am}
