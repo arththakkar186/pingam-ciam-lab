@@ -1,0 +1,120 @@
+# PingAM CIAM lab — PingDS + PingAM (ForgeOps evaluation images) + demo services.
+# Lab only: fixed passwords, self-signed keys, plain LDAP and HTTP.
+name: pingam-lab
+
+x-images:
+  am: &am_image us-docker.pkg.dev/forgeops-public/images/am:8.0.0
+  ds: &ds_image us-docker.pkg.dev/forgeops-public/images/ds:8.0.0
+
+services:
+  # PingDS: AM configuration store, identity store and CTS (token store) in one instance.
+  ds:
+    image: *ds_image
+    hostname: ds
+    entrypoint: ["/bin/bash", "/lab/bootstrap.sh"]
+    environment:
+      DS_UID_ADMIN_PASSWORD: password
+      DS_UID_MONITOR_PASSWORD: password
+      DS_ADVERTISED_LISTEN_ADDRESS: ds
+      DS_JAVA_MAX_RAM_PERCENTAGE: "60"
+    volumes:
+      - ./ds:/lab:ro
+      - ./secrets/ds-ssl-keypair:/var/run/secrets/ds-ssl-keypair:ro
+      - ./secrets/ds-master-keypair:/var/run/secrets/ds-master-keypair:ro
+      - ./secrets/truststore:/var/run/secrets/truststore:ro
+      - ds-data:/opt/opendj/data
+    tmpfs:
+      - /var/run/secrets/keys:uid=11111,gid=0,mode=0700   # DS copies its PEM keys here at startup
+    ports:
+      - "1389:1389"   # LDAP, so you can browse the directory with Apache Directory Studio
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8080"]   # image has no curl
+      interval: 10s
+      retries: 30
+      start_period: 60s
+
+  # PingAM 8 (Tomcat 10 / Java 17), file-based config from the ForgeOps CDK profile.
+  am:
+    image: *am_image
+    depends_on:
+      ds: { condition: service_healthy }
+    environment:
+      FQDN: am.localtest.me                  # *.localtest.me resolves to 127.0.0.1 — no /etc/hosts edit
+      AM_SERVER_FQDN: am.localtest.me
+      AM_SERVER_PROTOCOL: http
+      AM_SERVER_PORT: "8080"
+      AM_STORES_USER_SERVERS: ds:1636          # LDAPS — DS refuses simple binds over plain LDAP
+      AM_STORES_SSL_ENABLED: "true"
+      TRUSTSTORE_PATH: /var/run/secrets/am/truststore.jks   # JDK CAs + lab CA that signed DS's cert
+      TRUSTSTORE_PASSWORD: changeit
+      AM_STORES_USER_PASSWORD: password
+      AM_PASSWORDS_AMADMIN_CLEAR: Passw0rd123
+      AM_CONTAINER_JVM_ARGS: >-
+        -XX:MaxRAMPercentage=70 -XX:InitialRAMPercentage=40 -Djava.security.egd=file:/dev/urandom
+    volumes:
+      - ./secrets/am:/var/run/secrets/am:ro
+      - ./secrets/amster:/var/run/secrets/amster:ro
+      # Custom Java auth node — build it first with custom-node/build.sh
+      - ./custom-node/target/ip-allowlist-node.jar:/usr/local/tomcat/webapps/am/WEB-INF/lib/ip-allowlist-node.jar:ro
+    ports:
+      - "8080:8080"
+    networks:
+      default:
+        aliases: [am.localtest.me]   # other containers reach AM by the same URL as the browser
+    mem_limit: 3g
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/am/json/health/ready"]
+      interval: 15s
+      retries: 40
+      start_period: 90s
+
+  # One-shot: applies scripts/configure-am.sh (script, tree, OAuth2 client...) once AM is up.
+  # AM's file-based config lives in the container, so this re-applies it on every fresh start.
+  am-configurator:
+    image: alpine:3.20.3
+    depends_on:
+      am: { condition: service_healthy }
+    environment:
+      AM_URL: http://am.localtest.me:8080/am
+    volumes:
+      - ./scripts:/lab/scripts:ro
+      - ./am:/lab/am:ro
+    working_dir: /lab
+    entrypoint: ["/bin/sh", "-c", "apk add -q --no-cache bash curl jq coreutils python3 openldap-clients && bash scripts/configure-am.sh"]
+    restart: "no"
+
+  # Mock external risk-scoring REST API called by the Scripted Decision node.
+  risk-api:
+    build: ./risk-api
+    environment:
+      RISK_API_KEY: lab-risk-api-key
+    ports:
+      - "3001:3001"
+    mem_limit: 128m
+
+  # Relying party demonstrating OIDC Authorization Code + PKCE against AM.
+  oidc-app:
+    build: ./oidc-pkce-app
+    depends_on:
+      am-configurator: { condition: service_completed_successfully }
+    environment:
+      ISSUER: http://am.localtest.me:8080/am/oauth2
+      CLIENT_ID: pkce-demo-app
+      REDIRECT_URI: http://localhost:3000/callback
+      AUTH_TREE: RiskBasedLogin
+    ports:
+      - "3000:3000"
+    mem_limit: 128m
+
+  # SAML 2.0 Service Provider (SP-initiated SSO against AM as IdP).
+  saml-sp:
+    build: ./saml-sp
+    depends_on:
+      am-configurator: { condition: service_completed_successfully }
+    ports:
+      - "3002:3002"
+    mem_limit: 128m
+
+volumes:
+  ds-data:

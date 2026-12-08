@@ -1,0 +1,7 @@
+# Generated lab secrets (scripts/gen-secrets.sh) — never commit
+secrets/
+# Build outputs
+custom-node/target/
+custom-node/lib/
+node_modules/
+.DS_Store
