@@ -258,4 +258,4 @@ else
   echo "    SAML_NEEDS_AM_RECREATE: run  docker compose up -d --force-recreate am am-configurator"
 fi
 
-say "Done. Try: $AM/XUI/?realm=/#/   (alice / mallory, password Ci4m-Lab-Demo#42)"
+say "Done. Try: $AM/XUI/?realm=/&service=RiskBasedLogin#login/   (alice / mallory, password Ci4m-Lab-Demo#42)"

@@ -32,7 +32,7 @@ A self-contained customer identity and access management (CIAM) lab on **PingAM 
                     └─────────────────────────────────────────────────────────────────────────┘
 ```
 
-* **Images:** the public ForgeOps evaluation images `us-docker.pkg.dev/forgeops-public/images/{am,ds}:8.0.0`. They're multi-arch, so they run natively on Apple Silicon.
+* **Images:** the public ForgeOps evaluation images `us-docker.pkg.dev/forgeops-public/images/{am,ds}:8.0.0`. They're multi-arch, so they run natively on Apple Silicon. AM runs as a small derived image ([`am/Dockerfile`](am/Dockerfile)) that turns off the Secure cookie flag for plain-HTTP browser login.
 * `am.localtest.me` resolves to `127.0.0.1` in public DNS, and it's also a Docker network alias for AM. The browser and the containers use the same URL, so you don't need to edit `/etc/hosts`.
 
 ## Quick start
@@ -47,7 +47,7 @@ export PATH="/opt/homebrew/opt/openjdk@17/bin:$PATH"   # macOS/Homebrew
 | URL | What |
 |---|---|
 | http://am.localtest.me:8080/am/ui-admin/ | AM admin console (`amadmin` / `Passw0rd123`) |
-| http://am.localtest.me:8080/am/XUI/?realm=/&service=RiskBasedLogin#/ | Login journey in the browser |
+| http://am.localtest.me:8080/am/XUI/?realm=/&service=RiskBasedLogin#login/ | Login journey in the browser |
 | http://localhost:3000 | OIDC + PKCE app, with a full protocol trace after sign-in |
 | http://localhost:3002 | SAML SP app, showing the decoded and validated assertion |
 
@@ -101,6 +101,8 @@ See [docs/saml-sso.md](docs/saml-sso.md) for an annotated walkthrough of a real 
 * **The ForgeOps images are built for Kubernetes.** Running them under plain Compose takes some extra setup, all scripted here:
   * DS needs the `ds-idrepo` and `am-cts` setup profiles, PEM keys, and a writable `/var/run/secrets/keys`.
   * AM needs a JCEKS keystore whose aliases match its secret-ID mappings (`rsajwtsigningkey`, `es256test`, `hmacsigningtest`, `directenctest`, ...). [`gen-secrets.sh`](scripts/gen-secrets.sh) generates it.
+* **Browser login over plain HTTP:** the ForgeOps CDK config hardcodes `com.iplanet.am.cookie.secure=true` because it assumes TLS at the ingress. Browsers drop `Secure` cookies on `http://`, so the AM session cookie never stuck. AM reads this property only at boot from the file-based config baked into the image, so [`am/Dockerfile`](am/Dockerfile) builds a lab-only derived image that sets it to `false`. A REST change wouldn't survive recreating the container. In production, serve AM over HTTPS instead.
+* **XUI URLs need a route fragment:** use `#login/` or no fragment. With `#/`, XUI's router throws and the page stays on "Loading...".
 * **DS refuses simple binds over plain LDAP** ("Confidentiality Required"), so AM connects over LDAPS with a truststore that contains the lab CA.
 * **AM containers are immutable.** Use `docker compose up -d --force-recreate am am-configurator`, not `restart`. The entrypoint regenerates the boot keystore, so it isn't restart-safe.
 * AM's config is file-based and lives inside the container (`/home/forgerock/openam/config`), so **`am-configurator` re-applies everything on each fresh start**. SAML metadata, CTS tokens and users live in DS and persist in the `ds-data` volume.

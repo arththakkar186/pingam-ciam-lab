@@ -26,7 +26,7 @@ cat <<MSG
 
 Lab is up:
   PingAM admin console   http://am.localtest.me:8080/am/ui-admin/   (amadmin / Passw0rd123)
-  Login journey (XUI)    http://am.localtest.me:8080/am/XUI/?realm=/&service=RiskBasedLogin#/
+  Login journey (XUI)    http://am.localtest.me:8080/am/XUI/?realm=/&service=RiskBasedLogin#login/
   OIDC + PKCE app        http://localhost:3000
   SAML SP app            http://localhost:3002
   Risk API               http://localhost:3001/health

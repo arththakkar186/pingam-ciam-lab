@@ -3,7 +3,7 @@
 name: pingam-lab
 
 x-images:
-  am: &am_image us-docker.pkg.dev/forgeops-public/images/am:8.0.0
+  am: &am_image us-docker.pkg.dev/forgeops-public/images/am:8.0.0   # base of am/Dockerfile
   ds: &ds_image us-docker.pkg.dev/forgeops-public/images/ds:8.0.0
 
 services:
@@ -36,7 +36,8 @@ services:
 
   # PingAM 8 (Tomcat 10 / Java 17), file-based config from the ForgeOps CDK profile.
   am:
-    image: *am_image
+    build: ./am             # ForgeOps AM image + lab patch: non-Secure session cookie for plain http
+    image: pingam-lab-am:8.0.0
     depends_on:
       ds: { condition: service_healthy }
     environment:
